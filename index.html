@@ -324,6 +324,157 @@
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 })();
 </script>
+<script>// Nullcraft: einem Raum nur mit dem Raumcode beitreten (z. B. "K7QM2X"), ohne den langen Einladungslink.
+// Die Cloudflare-Adresse des Host-PCs ist bei jedem Hosten neu. Deshalb traegt der Host-PC sie automatisch in ein
+// oeffentliches "Telefonbuch" ein (ntfy.sh, kostenlos, ohne Anmeldung; Eintraege verfallen nach 12 Stunden):
+// Thema "nullcraft-raum-<code>", Nachricht = Adresse. Wer nur den Code eintippt, holt sich die Adresse von dort.
+// Der lange Einladungslink funktioniert weiterhin. Am Spielcode wird nichts geaendert.
+(function () {
+  'use strict';
+  var BOOK = 'https://ntfy.sh/';
+  var CODE_RE = /^[A-Za-z0-9]{4,12}$/;
+  var TUNNEL_RE = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/;
+  var LINK_RE = /^https:\/\/([a-z0-9-]+\.trycloudflare\.com)\/?\?(?:[^#\s]*&)?room=([A-Za-z0-9]{4,12})/i;
+  var JOIN = ['Raum beitreten', 'Join room'];
+  var PLACEHOLDER = ['Einladungslink oder Raumcode', 'Invite link or room code'];
+  var TEXT = {
+    de: {
+      searching: 'Suche Raum {0} …',
+      notFound: 'Kein Raum mit dem Code {0} gefunden. Ist der Host gerade online? Codes gelten nur, solange er hostet.',
+      offline: 'Das Raumcode-Verzeichnis ist nicht erreichbar. Bitte den kompletten Einladungslink verwenden.',
+      hosted: 'Raumcode: {0}\nFreunde tippen ihn unter Mehrspieler → Raum beitreten ein.'
+    },
+    en: {
+      searching: 'Looking for room {0} …',
+      notFound: 'No room with code {0} found. Is the host online? Codes only work while the world is hosted.',
+      offline: 'The room code directory is unreachable. Please use the full invite link.',
+      hosted: 'Room code: {0}\nFriends enter it under Multiplayer → Join room.'
+    }
+  };
+  // Sprache wie im Spiel (Einstellung "lang": 0 = Englisch, 1 = Deutsch)
+  var lang = 'de';
+  try { var st = JSON.parse(localStorage.getItem('nullcraft.settings') || 'null'); if (st && st.lang === 0) lang = 'en'; } catch (e) {}
+  var topic = function (code) { return 'nullcraft-raum-' + code.toLowerCase(); };
+  function t(key, code) { return TEXT[lang][key].replace('{0}', code); }
+
+  // ---------- Hinweisfeld ----------
+  var box = null, boxTimer = 0;
+  function note(text, ms) {
+    if (!box) {
+      box = document.createElement('div');
+      box.style.cssText = 'position:fixed;z-index:60;left:50%;top:calc(16px + env(safe-area-inset-top,0px));transform:translateX(-50%);max-width:min(560px,90vw);padding:12px 18px;border-radius:10px;background:rgba(0,0,0,.85);color:#fff;font:16px/1.4 system-ui,-apple-system,sans-serif;text-align:center;white-space:pre-line;box-shadow:0 4px 18px rgba(0,0,0,.5)';
+      box.addEventListener('click', function () { box.style.display = 'none'; });
+      document.body.appendChild(box);
+    }
+    box.textContent = text; box.style.display = 'block';
+    clearTimeout(boxTimer); if (ms) boxTimer = setTimeout(function () { box.style.display = 'none'; }, ms);
+  }
+
+  // ---------- Telefonbuch ----------
+  function lookup(code) {
+    return fetch(BOOK + topic(code) + '/json?poll=1&since=12h', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+      .then(function (body) {
+        var url = null; // der neueste gueltige Eintrag gilt
+        body.split('\n').forEach(function (line) {
+          try { var m = JSON.parse(line); if (m.event === 'message' && TUNNEL_RE.test(String(m.message).trim())) url = String(m.message).trim(); } catch (e) {}
+        });
+        return url;
+      });
+  }
+  function publish(code, url) { return fetch(BOOK + topic(code), { method: 'POST', body: url }); }
+
+  // ---------- Beitreten mit Code ----------
+  function onOwnServer() {
+    if (!/^https?:$/.test(location.protocol)) return Promise.resolve(false);
+    return fetch('/nullcraft-server.txt', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.text() : ''; }).then(function (s) { return s.indexOf('nullcraft') >= 0; }).catch(function () { return false; });
+  }
+  // Kennt der Server, von dem das Spiel geladen ist, den Raum schon? Dann braucht es kein Nachschlagen.
+  function knownHere(code) {
+    if (/\.trycloudflare\.com$/.test(location.hostname)) return Promise.resolve(true); // ueber den Link des Hosts geoeffnet
+    if (!/^https?:$/.test(location.protocol)) return Promise.resolve(false);
+    return fetch('/api/rooms', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (list) { return Array.isArray(list) && list.some(function (w) { return String(w.code).toUpperCase() === code; }); })
+      .catch(function () { return false; });
+  }
+  // liefert: den kompletten Link, "" = so lassen wie eingegeben, null = abbrechen (Meldung wurde gezeigt)
+  function resolve(code) {
+    return knownHere(code).then(function (here) {
+      if (here) return '';
+      note(t('searching', code));
+      return lookup(code).then(function (url) {
+        if (url) { if (box) box.style.display = 'none'; return url + '/?room=' + code; }
+        return onOwnServer().then(function (own) { note(t('notFound', code), 9000); return own ? '' : null; });
+      }, function () { note(t('offline', code), 9000); return null; });
+    });
+  }
+  function joinInput(scope) {
+    var inputs = scope.querySelectorAll('input');
+    for (var i = 0; i < inputs.length; i++) if (PLACEHOLDER.indexOf(inputs[i].placeholder) >= 0) return inputs[i];
+    return null;
+  }
+  function joinButton(scope) {
+    var bs = scope.querySelectorAll('button');
+    for (var i = 0; i < bs.length; i++) if (JOIN.indexOf(bs[i].textContent.trim()) >= 0) return bs[i];
+    return null;
+  }
+  var bypass = false, busy = false;
+  function intercept(e, btn, input) {
+    var v = input.value.trim();
+    if (!CODE_RE.test(v)) return; // Link oder leer: das Spiel macht es selbst
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (busy) return; busy = true;
+    var code = v.toUpperCase();
+    resolve(code).then(function (link) {
+      busy = false;
+      if (link === null) return;
+      if (link) input.value = link;
+      bypass = true; try { btn.click(); } finally { bypass = false; }
+    }, function () { busy = false; });
+  }
+  document.addEventListener('click', function (e) {
+    if (bypass) return;
+    var btn = e.target && e.target.closest ? e.target.closest('button') : null; if (!btn) return;
+    var i = JOIN.indexOf(btn.textContent.trim()); if (i < 0) return;
+    lang = i === 0 ? 'de' : 'en';
+    var input = joinInput(btn.closest('.menu') || document); if (input) intercept(e, btn, input);
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (bypass || e.key !== 'Enter' || !e.target || PLACEHOLDER.indexOf(e.target.placeholder) < 0) return;
+    lang = PLACEHOLDER.indexOf(e.target.placeholder) === 0 ? 'de' : 'en';
+    var btn = joinButton(e.target.closest('.menu') || document); if (btn) intercept(e, btn, e.target);
+  }, true);
+
+  // ---------- Host-PC: Code ins Telefonbuch eintragen ----------
+  // Nur auf dem eigenen Nullcraft-Server (ZIP-Version), wenn die Cloudflare-Verbindung steht und das Spiel gerade in
+  // genau diesem Raum hostet (das Spiel merkt sich den Einladungslink unter "nullcraft.lastRoom").
+  var published = {}, hostTimer = 0;
+  function hostTick() {
+    fetch('/api/tunnel', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) { clearInterval(hostTimer); return null; } return r.json(); })
+      .then(function (s) {
+        if (!s || !s.local || s.state !== 'on' || !s.url) return;
+        var last = ''; try { last = localStorage.getItem('nullcraft.lastRoom') || ''; } catch (e) {}
+        var m = LINK_RE.exec(last); if (!m) return;
+        var url = 'https://' + m[1].toLowerCase(), code = m[2].toUpperCase();
+        if (url !== String(s.url).replace(/\/+$/, '').toLowerCase()) return; // ein alter Link: gerade nicht gehostet
+        var p = published[code];
+        if (p && p.url === url && Date.now() - p.t < 20 * 60 * 1000) return; // alle 20 Minuten auffrischen
+        published[code] = { url: url, t: Date.now() };
+        publish(code, url).then(function (r) {
+          if (!r.ok) { delete published[code]; return; }
+          if (!p || p.url !== url) note(t('hosted', code), 20000);
+        }, function () { delete published[code]; });
+      })
+      .catch(function () {});
+  }
+  if (/^https?:$/.test(location.protocol) && !/\.trycloudflare\.com$/.test(location.hostname)) {
+    onOwnServer().then(function (own) { if (own) { hostTick(); hostTimer = setInterval(hostTick, 3000); } });
+  }
+})();
+</script>
 <script type="module">(function(){const t=document.createElement("link").relList;if(t&&t.supports&&t.supports("modulepreload"))return;for(const s of document.querySelectorAll('link[rel="modulepreload"]'))n(s);new MutationObserver(s=>{for(const a of s)if(a.type==="childList")for(const o of a.addedNodes)o.tagName==="LINK"&&o.rel==="modulepreload"&&n(o)}).observe(document,{childList:!0,subtree:!0});function e(s){const a={};return s.integrity&&(a.integrity=s.integrity),s.referrerPolicy&&(a.referrerPolicy=s.referrerPolicy),s.crossOrigin==="use-credentials"?a.credentials="include":s.crossOrigin==="anonymous"?a.credentials="omit":a.credentials="same-origin",a}function n(s){if(s.ep)return;s.ep=!0;const a=e(s);fetch(s.href,a)}})();/**
  * @license
  * Copyright 2010-2024 Three.js Authors
