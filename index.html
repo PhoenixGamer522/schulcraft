@@ -475,6 +475,40 @@
   }
 })();
 </script>
+<script>// Nullcraft: kein schwarzer Rand nach einer Groessenaenderung.
+// Das Spiel misst die Fenstergroesse nur direkt nach dem "resize"-Ereignis. Safari (iPad drehen, Split View, Leisten ein-
+// und ausblenden) und manche Fensterwechsel melden die neue Groesse aber erst etwas spaeter; dann bleibt das Bild zu klein
+// und der Rest schwarz. Dieses Skript vergleicht regelmaessig Bild- und Fenstergroesse und laesst das Spiel bei einer
+// Abweichung neu messen. Am Spielcode wird nichts geaendert.
+(function () {
+  'use strict';
+  function canvas() { return document.querySelector('#game canvas'); }
+  // Groesse, die das Spiel dem Bild gegeben hat, gegen die aktuelle Fenstergroesse
+  function wrong() {
+    var c = canvas(); if (!c || !c.style.width) return false;
+    var w = parseFloat(c.style.width), h = parseFloat(c.style.height);
+    return Math.abs(w - window.innerWidth) > 1 || Math.abs(h - window.innerHeight) > 1;
+  }
+  function remeasure() { window.dispatchEvent(new Event('resize')); }
+  var misses = 0;
+  setInterval(function () {
+    // zweimal hintereinander falsch: das Spiel hat seine eigene Anpassung verpasst
+    if (wrong()) { if (++misses >= 2) { misses = 0; remeasure(); } } else misses = 0;
+  }, 400);
+  // nach Ereignissen, die die Groesse aendern koennen, zusaetzlich verzoegert pruefen
+  function later(e) {
+    if (e && e.isTrusted === false) return; // unser eigenes resize-Ereignis
+    [120, 400, 900].forEach(function (ms) { setTimeout(function () { if (wrong()) remeasure(); }, ms); });
+  }
+  window.addEventListener('resize', later);
+  window.addEventListener('orientationchange', later);
+  window.addEventListener('pageshow', later);
+  document.addEventListener('fullscreenchange', later);
+  document.addEventListener('webkitfullscreenchange', later);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) later(); });
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', later);
+})();
+</script>
 <script type="module">(function(){const t=document.createElement("link").relList;if(t&&t.supports&&t.supports("modulepreload"))return;for(const s of document.querySelectorAll('link[rel="modulepreload"]'))n(s);new MutationObserver(s=>{for(const a of s)if(a.type==="childList")for(const o of a.addedNodes)o.tagName==="LINK"&&o.rel==="modulepreload"&&n(o)}).observe(document,{childList:!0,subtree:!0});function e(s){const a={};return s.integrity&&(a.integrity=s.integrity),s.referrerPolicy&&(a.referrerPolicy=s.referrerPolicy),s.crossOrigin==="use-credentials"?a.credentials="include":s.crossOrigin==="anonymous"?a.credentials="omit":a.credentials="same-origin",a}function n(s){if(s.ep)return;s.ep=!0;const a=e(s);fetch(s.href,a)}})();/**
  * @license
  * Copyright 2010-2024 Three.js Authors
