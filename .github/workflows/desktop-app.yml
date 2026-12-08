@@ -1,0 +1,51 @@
+# Baut die Schulcraft-Desktop-App fuer Windows, macOS und Linux.
+# Start: im Tab "Actions" -> "Desktop-App bauen" -> "Run workflow", oder automatisch bei einem Tag wie v0.4.21.
+# Die fertigen Dateien liegen danach als "Artifacts" am Workflow-Lauf; bei einem Tag zusaetzlich als Release.
+name: Desktop-App bauen
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false   # ohne Signatur-Zertifikat bauen
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Schulcraft-${{ runner.os }}
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.zip
+            desktop/dist/*.dmg
+            desktop/dist/*.AppImage
+          if-no-files-found: error
+      - if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            desktop/dist/*.exe
+            desktop/dist/*.zip
+            desktop/dist/*.dmg
+            desktop/dist/*.AppImage
