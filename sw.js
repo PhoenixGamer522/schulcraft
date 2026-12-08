@@ -1,5 +1,5 @@
-// Nullcraft offline: die Seite liegt nach dem ersten Besuch im Speicher des Geraets. Version 329598e90707
-var CACHE = 'nullcraft-329598e90707';
+// Nullcraft offline: die Seite liegt nach dem ersten Besuch im Speicher des Geraets. Version fdba385a8254
+var CACHE = 'nullcraft-fdba385a8254';
 var FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
