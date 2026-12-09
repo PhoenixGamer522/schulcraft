@@ -1,5 +1,5 @@
-// Schulcraft offline: die Seite liegt nach dem ersten Besuch im Speicher des Geraets. Version 7c85ca2f8e8a
-var CACHE = 'schulcraft-7c85ca2f8e8a';
+// Schulcraft offline: die Seite liegt nach dem ersten Besuch im Speicher des Geraets. Version 7f4c56f8230f
+var CACHE = 'schulcraft-7f4c56f8230f';
 var FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
